@@ -3,12 +3,10 @@ const express = require('express');
 const axios = require('axios');
 const LRU = require('lru-cache');
 const cors = require('cors');
-
 const PORT = process.env.PORT || 5000;
 const AQICN_TOKEN = process.env.AQICN_TOKEN || '';
 const CACHE_MAX = parseInt(process.env.CACHE_MAX_ENTRIES || '200', 10);
 const CACHE_TTL_SECONDS = parseInt(process.env.CACHE_TTL_SECONDS || '300', 10);
-
 const app = express();
 app.use(cors());
 app.use(express.json());
@@ -19,8 +17,6 @@ const cache = new LRU({
   ttl: CACHE_TTL_SECONDS * 1000,
   updateAgeOnGet: true
 });
-
-// Utility: US EPA PM2.5 -> AQI (piecewise linear using breakpoints)
 function pm25ToAqi(pm25) {
   // breakpoints for PM2.5 (µg/m³)
   const bp = [
@@ -51,7 +47,6 @@ function aqiCategory(aqi) {
   return { level: 'Hazardous', color: '#7e0023' };
 }
 
-// Helper to fetch from OpenAQ
 async function fetchOpenAQByCity(city) {
   // Use OpenAQ's /v2/latest endpoint for city measurements (no token)
   // Docs: https://docs.openaq.org/
@@ -66,7 +61,6 @@ async function fetchOpenAQByCity(city) {
   return res.data;
 }
 
-// Helper to fetch from AQICN (optional)
 async function fetchAQICNByCity(city) {
   if (!AQICN_TOKEN) throw new Error('AQICN token not available');
   // AQICN has a search API for city: /search/?keyword={city}
@@ -76,8 +70,6 @@ async function fetchAQICNByCity(city) {
   const res = await axios.get(url, { timeout: 8000 });
   return res.data;
 }
-
-// normalize OpenAQ response into unified shape
 function normalizeOpenAQ(data) {
   // We pick the most recent location from results
   if (!data || !data.results || data.results.length === 0) return null;
@@ -104,8 +96,6 @@ function normalizeOpenAQ(data) {
     fetchedAt: new Date().toISOString()
   };
 }
-
-// normalize AQICN response
 function normalizeAQICN(data) {
   if (!data || data.status !== 'ok' || !data.data) return null;
   const d = data.data;
@@ -126,7 +116,6 @@ function normalizeAQICN(data) {
   };
 }
 
-// Single endpoint: GET /api/search?city=...
 app.get('/api/search', async (req, res) => {
   try {
     const city = (req.query.city || '').trim();
@@ -137,8 +126,6 @@ app.get('/api/search', async (req, res) => {
       const cached = cache.get(cacheKey);
       return res.json({ cached: true, data: cached });
     }
-
-    // Priority: AQICN (if token) -> OpenAQ
     let result = null;
     if (AQICN_TOKEN) {
       try {
@@ -153,10 +140,7 @@ app.get('/api/search', async (req, res) => {
       const raw = await fetchOpenAQByCity(city);
       result = normalizeOpenAQ(raw);
     }
-
     if (!result) return res.status(404).json({ error: 'No data found for city' });
-
-    // Save to cache
     cache.set(cacheKey, result);
 
     res.json({ cached: false, data: result });
@@ -165,8 +149,6 @@ app.get('/api/search', async (req, res) => {
     res.status(500).json({ error: 'internal_server_error', message: err.message });
   }
 });
-
-// A small health-check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', ts: new Date().toISOString(), cacheEntries: cache.size });
 });
